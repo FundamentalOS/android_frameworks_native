@@ -566,9 +566,16 @@ private:
 
         RankedFrameRates result;
 
+        // Compare the stored key directly against raw inputs, so callers can test for a cache
+        // hit without first copying `allLayers` into a temporary cache.
+        bool matches(const std::vector<LayerRequirement>& otherLayers, GlobalSignals otherSignals,
+                     Fps otherPacesetterFps) const {
+            return layers == otherLayers && signals == otherSignals &&
+                    isApproxEqual(pacesetterFps, otherPacesetterFps);
+        }
+
         bool matches(const GetRankedFrameRatesCache& other) const {
-            return layers == other.layers && signals == other.signals &&
-                    isApproxEqual(pacesetterFps, other.pacesetterFps);
+            return matches(other.layers, other.signals, other.pacesetterFps);
         }
     };
     mutable std::optional<GetRankedFrameRatesCache> mGetRankedFrameRatesCache GUARDED_BY(mLock);

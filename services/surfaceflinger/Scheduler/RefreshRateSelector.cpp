@@ -578,14 +578,19 @@ float RefreshRateSelector::calculateLayerScoreLocked(const LayerRequirement& lay
 auto RefreshRateSelector::getRankedFrameRates(const std::vector<LayerRequirement>& allLayers,
                                               GlobalSignals signals, Fps pacesetterFps) const
         -> RankedFrameRates {
-    GetRankedFrameRatesCache cache{allLayers, signals, pacesetterFps};
-
     std::lock_guard lock(mLock);
 
-    if (mGetRankedFrameRatesCache && mGetRankedFrameRatesCache->matches(cache)) {
+    // Fast path: probe the cache without copying `allLayers`. On a hit (the common case, since
+    // callers repeat inputs) we return the cached result and never pay for the vector/string
+    // allocations that constructing the key would incur.
+    if (mGetRankedFrameRatesCache &&
+        mGetRankedFrameRatesCache->matches(allLayers, signals, pacesetterFps)) {
         return mGetRankedFrameRatesCache->result;
     }
 
+    // Miss: a full recompute is required anyway, so the cost of copying the key here is
+    // negligible. The key stored is byte-for-byte the one probed above.
+    GetRankedFrameRatesCache cache{allLayers, signals, pacesetterFps};
     cache.result = getRankedFrameRatesLocked(allLayers, signals, pacesetterFps);
     mGetRankedFrameRatesCache = std::move(cache);
     return mGetRankedFrameRatesCache->result;
