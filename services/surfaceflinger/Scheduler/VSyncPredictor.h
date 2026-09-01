@@ -185,6 +185,12 @@ private:
     static constexpr size_t kMaxVsyncErrors = 20;
     mutable ui::RingBuffer<nsecs_t, kMaxVsyncErrors> mVsyncErrors GUARDED_BY(mMutex);
 
+    // Scratch buffers for the linear-regression model in addVsyncTimestamp(). Reserved once to
+    // kHistorySize in the ctor and reused every call to avoid per-frame heap allocation on the SF
+    // main thread. Only accessed under mMutex; contents never outlive the locked call.
+    std::vector<nsecs_t> mRegressionVsyncTS GUARDED_BY(mMutex);
+    std::vector<nsecs_t> mRegressionOrdinals GUARDED_BY(mMutex);
+
     ftl::NonNull<DisplayModePtr> mDisplayModePtr GUARDED_BY(mMutex);
     int mNumVsyncsForFrame GUARDED_BY(mMutex);
 

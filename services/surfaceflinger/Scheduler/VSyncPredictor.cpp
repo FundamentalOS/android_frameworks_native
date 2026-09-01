@@ -66,6 +66,8 @@ VSyncPredictor::VSyncPredictor(std::unique_ptr<Clock> clock, ftl::NonNull<Displa
         kOutlierTolerancePercent(std::min(outlierTolerancePercent, kMaxPercent)),
         mDisplayModePtr(modePtr),
         mNumVsyncsForFrame(numVsyncsPerFrame(mDisplayModePtr)) {
+    mRegressionVsyncTS.reserve(kHistorySize);
+    mRegressionOrdinals.reserve(kHistorySize);
     resetModel();
 }
 
@@ -210,8 +212,14 @@ bool VSyncPredictor::addVsyncTimestamp(nsecs_t timestamp) {
     //
     // intercept = mean(Y) - slope * mean(X)
     //
-    std::vector<nsecs_t> vsyncTS(numSamples);
-    std::vector<nsecs_t> ordinals(numSamples);
+    // Reuse the pre-reserved member scratch buffers (capacity kHistorySize, reserved in the ctor)
+    // instead of heap-allocating two vectors per call. numSamples <= kHistorySize, so assign()
+    // never reallocates. Both buffers are fully (re)written below and never referenced after this
+    // locked call.
+    auto& vsyncTS = mRegressionVsyncTS;
+    auto& ordinals = mRegressionOrdinals;
+    vsyncTS.assign(numSamples, 0);
+    ordinals.assign(numSamples, 0);
 
     // Normalizing to the oldest timestamp cuts down on error in calculating the intercept.
     auto it = mRateMap.find(idealPeriod());
