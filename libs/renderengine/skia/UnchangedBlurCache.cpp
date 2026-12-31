@@ -122,6 +122,7 @@ UnchangedBlurCache::Entry* UnchangedBlurCache::prepare(const Scene& scene, uint3
     }
     if (entry->mSource != source) {
         entry->mImages.clear();
+        entry->mDownscaledInput.clear();
         entry->mSource = std::move(source);
     }
     entry->mLastUsed = now;

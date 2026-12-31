@@ -62,6 +62,9 @@ public:
         /** Keeps an image. Nothing may draw into its texture afterwards. */
         void add(uint32_t radius, sk_sp<SkImage> image);
 
+        /** What BlurFilter::generateImage() keeps for a blur with another radius. */
+        std::vector<sk_sp<SkImage>>& downscaledInput() { return mDownscaledInput; }
+
     private:
         friend class UnchangedBlurCache;
 
@@ -87,6 +90,7 @@ public:
         uint32_t mLayerId = 0;
         std::optional<Source> mSource;
         std::vector<Image> mImages;
+        std::vector<sk_sp<SkImage>> mDownscaledInput;
         nsecs_t mLastUsed = 0;
         bool mUsedInFrame = false;
     };

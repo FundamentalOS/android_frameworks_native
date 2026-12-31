@@ -345,6 +345,20 @@ TEST_P(UnchangedBlurDrawingTest, sameRadius_looksLikeComputedBlur) {
     EXPECT_EQ(result.count(", reused: "), 4);
 }
 
+TEST_P(UnchangedBlurDrawingTest, animatedRadius_looksLikeComputedBlur) {
+    // All numbers of steps, up and down, and radii at which the original is mixed in.
+    std::vector<Scene> scenes;
+    for (const int radius : {1, 5, 9, 12, 17, 25, 40, 77, 120, 60, 30, 14, 3}) {
+        scenes.push_back({200.f, radius});
+    }
+    const int onlyUpscaled = static_cast<int>(scenes.size()) - 1;
+    scenes.push_back({280.f, 3});
+    scenes.push_back({280.f, 77});
+
+    const Result result = drawAndCompare(scenes);
+    EXPECT_EQ(result.count("Blurs computed: "), 2);
+    EXPECT_EQ(result.count(", only upscaled: "), onlyUpscaled + 1);
+}
 INSTANTIATE_TEST_SUITE_P(
         UnchangedBlur, UnchangedBlurDrawingTest,
         ::testing::Values(std::make_shared<RenderEngineFactory>(

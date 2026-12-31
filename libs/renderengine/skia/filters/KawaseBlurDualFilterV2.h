@@ -1,5 +1,6 @@
 /*
  * Copyright 2025 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -72,6 +73,11 @@ public:
                                           const SkRect& blurRect,
                                           LayerSwapChain* swapChain = nullptr) const override;
 
+    sk_sp<SkImage> generateImage(SkiaGpuContext* context, const DisplaySettings& display,
+                                 const uint32_t radius, const sk_sp<SkImage> blurInput,
+                                 const SkRect& blurRect,
+                                 std::vector<sk_sp<SkImage>>& downscaledInput) const override;
+
     bool areBuffersPreallocated(const SkiaGpuContext* context, ui::Size displaySize,
                                 LayerSwapChain* chain = nullptr) const override;
     // Note: the buffer preallocation code path is never enabled for the unprotected context on
@@ -104,6 +110,11 @@ private:
                   const SkIRect& srcRect, const SkMatrix& srcRectToInputMatrix,
                   const bool inputEdgesNeedClamp, const float radius, const float alpha,
                   const sk_sp<SkRuntimeEffect>&, const char* label) const;
+
+    // Scales the input down to the size of the first surface, which does not depend on the radius.
+    void downscaleInput(const sk_sp<SkSurface>& drawSurface, const sk_sp<SkImage>& input,
+                        const SkRect& blurRect, const SkIRect& targetBlurRect,
+                        const bool inputEdgesNeedClamp) const;
 
     void executeCascadeBlur(sk_sp<SkSurface> surfaces[], const SkImageInfo imageInfos[],
                             const int filterPasses, const float filterDepth, const float step,

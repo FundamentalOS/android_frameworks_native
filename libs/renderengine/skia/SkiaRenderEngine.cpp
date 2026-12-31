@@ -1552,7 +1552,11 @@ void SkiaRenderEngine::drawLayersInternal(
 
                     SFTRACE_FORMAT("BlurCache Miss, uniqueLayerId: %u, BlurRadius: %u",
                                    layer.uniqueLayerId, radius);
-                    mBlurCounts.computed++;
+                    if (unchangedBlurs && !unchangedBlurs->downscaledInput().empty()) {
+                        mBlurCounts.onlyUpscaled++;
+                    } else {
+                        mBlurCounts.computed++;
+                    }
                     LayerSwapChain* swapChainPtr = nullptr;
                     std::shared_ptr<LayerSwapChain> swapChainSp;
                     if (mBlurFilter->supportsPipelining()) {
@@ -1612,9 +1616,13 @@ void SkiaRenderEngine::drawLayersInternal(
                     // Result is only valid until the next call to generateTemporaryImage (for a
                     // given BlurFilter). Safe to invalidate after all desired drawBlurRegion
                     // invocations have been made for a particular blurred SkImage.
-                    sk_sp<SkImage> blurredImage =
-                            mBlurFilter->generateTemporaryImage(context, display, radius, blurInput,
-                                                                blurRect, swapChainPtr);
+                    sk_sp<SkImage> blurredImage = unchangedBlurs
+                            ? mBlurFilter->generateImage(context, display, radius, blurInput,
+                                                         blurRect,
+                                                         unchangedBlurs->downscaledInput())
+                            : mBlurFilter->generateTemporaryImage(context, display, radius,
+                                                                  blurInput, blurRect,
+                                                                  swapChainPtr);
 
                     if (layer.blurThrottlingTargetFps > 0 &&
                         FlagManager::getInstance().lower_blur_fps() &&
@@ -2491,8 +2499,10 @@ void SkiaRenderEngine::dump(std::string& result) {
             dumpGpuCaches(result, mProtectedContext.get());
         }
 
-        StringAppendF(&result, "\nBlurs computed: %" PRIu64 ", reused: %" PRIu64 "\n",
-                      mBlurCounts.computed, mBlurCounts.reused);
+        StringAppendF(&result,
+                      "\nBlurs computed: %" PRIu64 ", only upscaled: %" PRIu64 ", reused: %" PRIu64
+                      "\n",
+                      mBlurCounts.computed, mBlurCounts.onlyUpscaled, mBlurCounts.reused);
 
         StringAppendF(&result, "\n");
         mRuntimeEffectManager.dump(result);

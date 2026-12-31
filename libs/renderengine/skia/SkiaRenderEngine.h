@@ -372,6 +372,7 @@ private:
     // For dumpsys and tests.
     struct {
         uint64_t reused = 0;
+        uint64_t onlyUpscaled = 0;
         uint64_t computed = 0;
     } mBlurCounts;
 

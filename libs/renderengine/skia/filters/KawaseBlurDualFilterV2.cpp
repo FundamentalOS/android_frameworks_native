@@ -1,5 +1,6 @@
 /*
  * Copyright 2025 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -227,6 +228,82 @@ KawaseBlurDualFilterV2::FilterParams KawaseBlurDualFilterV2::calculateFilterPara
     return {filterPasses, filterDepth, step};
 }
 
+void KawaseBlurDualFilterV2::downscaleInput(const sk_sp<SkSurface>& drawSurface,
+                                            const sk_sp<SkImage>& input, const SkRect& blurRect,
+                                            const SkIRect& targetBlurRect,
+                                            const bool inputEdgesNeedClamp) const {
+    // For sampling Skia's API expects the inverse of what logically seems appropriate. In this
+    // case one may expect Translate(blurRect.fLeft, blurRect.fTop) * Scale(kInverseInputScale)
+    // but instead we must do the inverse.
+    SkMatrix blurMatrix = SkMatrix::Translate(-blurRect.fLeft, -blurRect.fTop);
+    blurMatrix.postScale(kInputScale, kInputScale);
+    const auto sourceShader =
+            input->makeShader(SkTileMode::kClamp, SkTileMode::kClamp,
+                              SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kNone));
+    blurInto(drawSurface, std::move(sourceShader), targetBlurRect, blurMatrix, inputEdgesNeedClamp,
+             0, // unused blur radius. The blur effect hardcodes the radius.
+             1.0f, mQuarterResDownSampleBlurEffect, "QuarterResDownsample");
+}
+
+sk_sp<SkImage> KawaseBlurDualFilterV2::generateImage(
+        SkiaGpuContext* context, const DisplaySettings& /* display */, const uint32_t blurRadius,
+        const sk_sp<SkImage> input, const SkRect& blurRect,
+        std::vector<sk_sp<SkImage>>& downscaledInput) const {
+    LOG_ALWAYS_FATAL_IF(input == nullptr, "%s: called with null input image!", __func__);
+
+    const FilterParams params = calculateFilterParams(blurRadius);
+    SFTRACE_INT("KawaseBlur_FilterPasses", params.passes);
+    SFTRACE_INT("KawaseBlur_RequestedRadius", blurRadius);
+
+    // Ensure that no (partial) pixels outside the blurRect are included in the blur.
+    SkIRect targetBlurRect;
+    blurRect.roundIn(&targetBlurRect);
+
+    auto makeSurface = [&](size_t level) -> sk_sp<SkSurface> {
+        const float scale = kScales[level];
+        const int width = static_cast<int>(static_cast<float>(targetBlurRect.width()) / scale);
+        const int height = static_cast<int>(static_cast<float>(targetBlurRect.height()) / scale);
+        sk_sp<SkSurface> surface =
+                context->createRenderTarget(input->imageInfo().makeWH(std::max(1, width),
+                                                                      std::max(1, height)),
+                                            "DualKawaseV2_BlurStep");
+        LOG_ALWAYS_FATAL_IF(!surface, "KDV2: Failed to create surface for blurring! (scale=%f)",
+                            scale);
+        return surface;
+    };
+
+    // The radius decides only how many of these steps are needed.
+    while (downscaledInput.size() <= static_cast<size_t>(params.passes)) {
+        const sk_sp<SkSurface> surface = makeSurface(downscaledInput.size());
+        if (downscaledInput.empty()) {
+            downscaleInput(surface, input, blurRect, targetBlurRect, false);
+        } else {
+            const sk_sp<SkImage>& previous = downscaledInput.back();
+            blurInto(surface, surface->width(), previous, previous->bounds(), false, 0, 1.0f,
+                     mHalfResDownSampleBlurEffect, "HalfResDownsample");
+        }
+        downscaledInput.push_back(surface->makeTemporaryImage());
+    }
+
+    // executeCascadeBlur() scales up into the surfaces of the steps above. Here they have to stay
+    // as they are, so every step gets a new surface. The first step up may be translucent, and
+    // then needs a copy of what it is blended with.
+    sk_sp<SkImage> image = downscaledInput[params.passes];
+    for (int i = params.passes - 1; i >= 0; i--) {
+        const sk_sp<SkSurface> surface = makeSurface(i);
+        const float alpha = std::min(1.0f, params.depth - i);
+        if (alpha < 1.0f) {
+            const sk_sp<SkImage>& base = downscaledInput[i];
+            blurInto(surface, surface->width(), base, base->bounds(), false, 0, 1.0f,
+                     mUpSampleBlurEffect, "UpsampleBase");
+        }
+        blurInto(surface, surface->width(), image, image->bounds(), false, params.step, alpha,
+                 mUpSampleBlurEffect, "Upsample");
+        image = surface->makeTemporaryImage();
+    }
+    return image;
+}
+
 sk_sp<SkImage> KawaseBlurDualFilterV2::generateTemporaryImage(
         SkiaGpuContext* context, const DisplaySettings& display, const uint32_t blurRadius,
         const sk_sp<SkImage> input, const SkRect& blurRect, LayerSwapChain* swapChain) const {
@@ -343,20 +420,7 @@ sk_sp<SkImage> KawaseBlurDualFilterV2::generateTemporaryImage(
     }
 
     // Start by downscaling and doing the first blur pass
-    {
-        // For sampling Skia's API expects the inverse of what logically seems appropriate. In this
-        // case one may expect Translate(blurRect.fLeft, blurRect.fTop) * Scale(kInverseInputScale)
-        // but instead we must do the inverse.
-        SkMatrix blurMatrix = SkMatrix::Translate(-blurRect.fLeft, -blurRect.fTop);
-        blurMatrix.postScale(kInputScale, kInputScale);
-        const auto sourceShader =
-                input->makeShader(SkTileMode::kClamp, SkTileMode::kClamp,
-                                  SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kNone));
-        blurInto(surfaces[0], std::move(sourceShader), targetBlurRect, blurMatrix,
-                 usesPreallocatedTextures,
-                 0, // unused blur radius. The blur effect hardcodes the radius.
-                 1.0f, mQuarterResDownSampleBlurEffect, "QuarterResDownsample");
-    }
+    downscaleInput(surfaces[0], input, blurRect, targetBlurRect, usesPreallocatedTextures);
 
     // Relocate tracking variables across async barriers. If we are not running asynchronously,
     // execute synchronously to save memory/latency.

@@ -1,5 +1,6 @@
 /*
  * Copyright 2020 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -50,6 +51,17 @@ public:
                                                   const sk_sp<SkImage> blurInput,
                                                   const SkRect& blurRect,
                                                   LayerSwapChain* swapChain = nullptr) const = 0;
+
+    // Execute blur, saving it to a texture that is not used for anything else. A filter that starts
+    // by scaling down its input, independently of the radius, keeps these steps in downscaledInput
+    // and takes them from there the next time. The caller has to pass an empty vector for the first
+    // blur, and whenever blurInput or blurRect has changed.
+    virtual sk_sp<SkImage> generateImage(SkiaGpuContext* context, const DisplaySettings& display,
+                                         const uint32_t radius, const sk_sp<SkImage> blurInput,
+                                         const SkRect& blurRect,
+                                         std::vector<sk_sp<SkImage>>& /* downscaledInput */) const {
+        return generateTemporaryImage(context, display, radius, blurInput, blurRect);
+    }
 
     /**
      * Draw the blurred content (from the generate method) into the canvas.
