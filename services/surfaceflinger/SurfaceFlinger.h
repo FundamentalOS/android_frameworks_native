@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2007 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -94,6 +95,7 @@
 #include "FrontEnd/LayerSnapshot.h"
 #include "FrontEnd/LayerSnapshotBuilder.h"
 #include "FrontEnd/TransactionHandler.h"
+#include "FrontEnd/WindowAnimationHandler.h"
 #include "MutexUtils.h"
 #include "PowerAdvisor/PowerAdvisor.h"
 #include "QueuedTransactionState.h"
@@ -1717,6 +1719,14 @@ private:
 
     bool wasDisplayRemoved() const REQUIRES(kMainThreadContext) EXCLUDES(mStateLock);
 
+    // Moves the layers that follow a window animation to where they are at this present time.
+    void applyWindowAnimations(std::vector<QueuedTransactionState>& transactions,
+                               nsecs_t frameTimeNs, nsecs_t expectedPresentTimeNs)
+            REQUIRES(kMainThreadContext);
+    // Tells who started them about the window animations that have ended.
+    void sendWindowAnimationCallbacks() REQUIRES(kMainThreadContext);
+
+    frontend::WindowAnimationHandler mWindowAnimationHandler GUARDED_BY(kMainThreadContext);
     frontend::LayerLifecycleManager mLayerLifecycleManager GUARDED_BY(kMainThreadContext);
     frontend::LayerHierarchyBuilder mLayerHierarchyBuilder GUARDED_BY(kMainThreadContext);
     frontend::LayerSnapshotBuilder mLayerSnapshotBuilder GUARDED_BY(kMainThreadContext);

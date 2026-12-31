@@ -1,5 +1,6 @@
 /*
  * Copyright 2021 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +20,7 @@
 #include <memory>
 #include <vector>
 #include "FrontEnd/LayerCreationArgs.h"
+#include "FrontEnd/WindowAnimationHandler.h"
 #include "renderengine/ExternalTexture.h"
 
 #include <PowerAdvisor/Workload.h>
@@ -140,7 +142,7 @@ struct QueuedTransactionState {
     // display) on the main thread if commit leads to composite. Then, RefreshRateOverlay should be
     // able to setFrameRate once, rather than for each transaction.
     bool isFrameActive() const {
-        if (!displays.empty()) return true;
+        if (!displays.empty() || !windowAnimationCommands.empty()) return true;
 
         for (const auto& state : states) {
             const bool frameRateChanged = state.state.what & layer_state_t::eFrameRateChanged;
@@ -182,6 +184,7 @@ struct QueuedTransactionState {
     std::vector<gui::TransactionBarrier> transactionBarriers;
     ftl::Flags<adpf::Workload> workloadHint;
     std::vector<TransactionScreenCaptureRequest> screenCaptureRequests;
+    std::vector<surfaceflinger::frontend::ResolvedWindowAnimationCommand> windowAnimationCommands;
 
 private:
     friend class TransactionTracingTest_addTransactions_Test;

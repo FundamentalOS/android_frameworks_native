@@ -314,6 +314,7 @@ filegroup {
         "FrontEnd/Spring.cpp",
         "FrontEnd/TransactionHandler.cpp",
         "FrontEnd/WindowAnimation.cpp",
+        "FrontEnd/WindowAnimationHandler.cpp",
         "FrontEnd/Caching/MergeableHierarchy.cpp",
         "FrontEnd/Caching/MergeableHierarchyManager.cpp",
         "FrontEnd/Caching/TexturePool.cpp",

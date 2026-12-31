@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2007 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -2997,6 +2998,65 @@ std::future<void> drainOOPRBuffers(renderengine::RenderEngine& renderEngine,
 }
 } // namespace
 
+void SurfaceFlinger::applyWindowAnimations(std::vector<QueuedTransactionState>& transactions,
+                                           nsecs_t frameTimeNs, nsecs_t expectedPresentTimeNs) {
+    for (QueuedTransactionState& transaction : transactions) {
+        for (auto& command : transaction.windowAnimationCommands) {
+            mWindowAnimationHandler.apply(std::move(command));
+        }
+        transaction.windowAnimationCommands.clear();
+    }
+    if (!mWindowAnimationHandler.isRunning()) return;
+    SFTRACE_CALL();
+
+    QueuedTransactionState transaction{};
+    for (const frontend::WindowFollowerState& follower :
+         mWindowAnimationHandler.advanceTo(expectedPresentTimeNs)) {
+        const auto* layer = std::as_const(mLayerLifecycleManager).getLayerFromId(follower.layerId);
+        if (!layer || !layer->handleAlive) {
+            mWindowAnimationHandler.onLayerDestroyed(follower.layerId);
+            continue;
+        }
+
+        ResolvedComposerState resolved;
+        resolved.layerId = follower.layerId;
+        layer_state_t& state = resolved.state;
+        state.layerId = static_cast<int32_t>(follower.layerId);
+        state.what = layer_state_t::ePositionChanged | layer_state_t::eMatrixChanged |
+                layer_state_t::eCropChanged | layer_state_t::eAlphaChanged |
+                layer_state_t::eCornerRadiusChanged;
+        state.x = follower.x;
+        state.y = follower.y;
+        state.matrix = {.dsdx = follower.scaleX, .dsdy = follower.scaleY};
+        state.crop = follower.crop;
+        state.color.a = follower.alpha;
+        state.cornerRadii = gui::CornerRadii(follower.cornerRadius);
+        transaction.states.push_back(std::move(resolved));
+    }
+    if (transaction.states.empty()) return;
+
+    // Votes for the highest refresh rate, as the animation of an app does.
+    transaction.flags = eAnimation;
+    transaction.postTime = frameTimeNs;
+    transaction.originPid = mPid;
+    transaction.originUid = static_cast<int>(getuid());
+    transaction.id = (static_cast<uint64_t>(mPid) << 32) | mUniqueTransactionId++;
+    if (mTransactionTracing) {
+        mTransactionTracing->addQueuedTransaction(transaction);
+    }
+    transactions.push_back(std::move(transaction));
+}
+
+void SurfaceFlinger::sendWindowAnimationCallbacks() {
+    auto callbacks = mWindowAnimationHandler.takeCallbacks();
+    if (callbacks.empty()) return;
+    BackgroundExecutor::getInstance().sendCallbacks({[callbacks = std::move(callbacks)]() {
+        for (const auto& callback : callbacks) {
+            callback.listener->onWindowAnimationEnd(callback.reason, callback.state);
+        }
+    }});
+}
+
 bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
                                           nsecs_t expectedPresentTimeNs, bool flushTransactions,
                                           bool& outTransactionsAreEmpty) EXCLUDES(mStateLock) {
@@ -3035,6 +3095,8 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
         mLayerLifecycleManager.updateDisplayMirrors(mFrontEndDisplayInfos,
                                                     mFrontEndDisplayInfosChanged);
         update.transactions = mTransactionHandler.flushTransactions();
+        // After the transactions of apps, so that the animation wins over them.
+        applyWindowAnimations(update.transactions, frameTimeNs, expectedPresentTimeNs);
         ftl::Flags<adpf::Workload> committedWorkload;
         for (auto& transaction : update.transactions) {
             committedWorkload |= transaction.workloadHint;
@@ -3055,6 +3117,10 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
         mPendingDrainFuture = drainOOPRBuffers(getRenderEngine(), update.transactions,
                                                mLayerLifecycleManager, mOoprServer.get());
         mLayerLifecycleManager.onHandlesDestroyed(update.destroyedHandles);
+        for (const auto& [layerId, _] : update.destroyedHandles) {
+            mWindowAnimationHandler.onLayerDestroyed(layerId);
+        }
+        sendWindowAnimationCallbacks();
         for (auto& legacyLayer : update.legacyLayers) {
             mLegacyLayers[legacyLayer->sequence] = legacyLayer;
         }
@@ -3407,6 +3473,10 @@ bool SurfaceFlinger::commit(DisplayIdVariant pacesetterId,
         }
         if (transactionFlushNeeded()) {
             setTransactionFlags(eTransactionFlushNeeded);
+        }
+        if (mWindowAnimationHandler.isRunning()) {
+            setTransactionFlags(eTransactionFlushNeeded, TransactionSchedule::Late,
+                                FrameHint::kActive);
         }
 
         // This has to be called after latchBuffers because we want to include the layers that have
@@ -6230,6 +6300,11 @@ status_t SurfaceFlinger::setTransactionState(TransactionState&& transactionState
                                  transactionState.mEarlyWakeupInfos,
                                  std::move(transactionState.mBarriers)};
     state.workloadHint = queuedWorkload;
+    state.windowAnimationCommands.reserve(transactionState.mWindowAnimationCommands.size());
+    for (const auto& command : transactionState.mWindowAnimationCommands) {
+        state.windowAnimationCommands.push_back(
+                frontend::resolveWindowAnimationCommand(command, LayerHandle::getLayerId));
+    }
 
     if (mTransactionTracing) {
         mTransactionTracing->addQueuedTransaction(state);
@@ -6470,7 +6545,7 @@ uint32_t SurfaceFlinger::updateLayerCallbacksAndStats(
     sp<Layer> layer = nullptr;
     if (s.surface) {
         layer = LayerHandle::getLayer(s.surface);
-    } else {
+    } else if (composerState.layerId == UNASSIGNED_LAYER_ID) {
         // The client may provide us a null handle. Treat it as if the layer was removed.
         ALOGW("Attempt to set client state with a null layer handle");
     }
