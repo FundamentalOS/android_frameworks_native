@@ -28,6 +28,7 @@
 
 #include <aidl/android/hardware/power/Boost.h>
 #include <android-base/logging.h>
+#include <android-base/parsedouble.h>
 #include <android-base/parseint.h>
 #include <android-base/properties.h>
 #include <android-base/stringprintf.h>
@@ -8077,6 +8078,59 @@ status_t SurfaceFlinger::CheckTransactCodeCredentials(uint32_t code) {
 #pragma clang diagnostic pop
 }
 
+status_t SurfaceFlinger::animateWindowCommand(int out, int errFd,
+                                              const std::vector<String16>& args) {
+    if (IPCThreadState::self()->getCallingUid() != AID_ROOT) {
+        dprintf(errFd, "Only root can do this\n");
+        return PERMISSION_DENIED;
+    }
+
+    // The layer, the start and target rectangles, the size of the content, the alpha and the corner
+    // radius at both ends, and the vertical speed.
+    constexpr size_t kValues = 15;
+    float v[kValues];
+    uint32_t layerId = 0;
+    bool valid = args.size() == kValues + 2 &&
+            base::ParseUint(std::string(String8(args[1]).c_str()), &layerId);
+    for (size_t i = 0; valid && i < kValues; i++) {
+        valid = base::ParseFloat(std::string(String8(args[i + 2]).c_str()), &v[i]);
+    }
+    if (!valid) {
+        dprintf(errFd,
+                "Usage: cmd SurfaceFlinger animate-window <layer id> <start l t r b> "
+                "<target l t r b> <content w h> <alpha from to> <radius from to> <speed y>\n");
+        return BAD_VALUE;
+    }
+
+    // The springs of the launcher.
+    frontend::ResolvedWindowAnimationCommand
+            command{.type = gui::WindowAnimationCommand::Type::Start,
+                    .token = sp<BBinder>::make(),
+                    .spec = {.start = FloatRect(v[0], v[1], v[2], v[3]),
+                             .target = FloatRect(v[4], v[5], v[6], v[7]),
+                             .springX = {450.f, 0.965f},
+                             .springY = {400.f, 0.95f},
+                             .springSize = {500.f, 0.99f},
+                             .velocityY = v[14]},
+                    .followers = {{.layerId = layerId,
+                                   .content = FloatRect(0.f, 0.f, v[8], v[9]),
+                                   .startAlpha = v[10],
+                                   .endAlpha = v[11],
+                                   .alphaEnd = 0.85f,
+                                   .alphaExponent = 3.f,
+                                   .startRadius = v[12],
+                                   .endRadius = v[13]}}};
+    if (!command.spec.isValid() || !command.followers[0].isValid()) {
+        dprintf(errFd, "Not a valid animation\n");
+        return BAD_VALUE;
+    }
+    static_cast<void>(mScheduler->schedule([this, command]() FTL_FAKE_GUARD(kMainThreadContext) {
+        mWindowAnimationHandler.apply(frontend::ResolvedWindowAnimationCommand(command));
+        setTransactionFlags(eTransactionFlushNeeded, TransactionSchedule::Late, FrameHint::kActive);
+    }));
+    return NO_ERROR;
+}
+
 status_t SurfaceFlinger::shellCommand(int /*in*/, int out, int errFd,
                                       const std::vector<String16>& args) {
     IPCThreadState* ipc = IPCThreadState::self();
@@ -8094,7 +8148,12 @@ status_t SurfaceFlinger::shellCommand(int /*in*/, int out, int errFd,
         dprintf(out,
                 "                   Note: <fraction> is a multiplier of the frame duration to skip "
                 "(e.g. 1.5 equates to 1.5x frame period pause).\n");
+        dprintf(out, "  animate-window   Moves a layer with springs. For tests, only as root.\n");
         return args.empty() ? BAD_VALUE : NO_ERROR;
+    }
+
+    if (args[0] == String16("animate-window")) {
+        return animateWindowCommand(out, errFd, args);
     }
 
     if (args.size() >= 1 && args[0] == String16("inject-jank")) {

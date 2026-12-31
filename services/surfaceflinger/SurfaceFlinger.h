@@ -1725,6 +1725,7 @@ private:
             REQUIRES(kMainThreadContext);
     // Tells who started them about the window animations that have ended.
     void sendWindowAnimationCallbacks() REQUIRES(kMainThreadContext);
+    status_t animateWindowCommand(int out, int errFd, const std::vector<String16>& args);
 
     frontend::WindowAnimationHandler mWindowAnimationHandler GUARDED_BY(kMainThreadContext);
     frontend::LayerLifecycleManager mLayerLifecycleManager GUARDED_BY(kMainThreadContext);
