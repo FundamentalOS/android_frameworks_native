@@ -1,5 +1,6 @@
 /*
  * Copyright 2018 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -111,6 +112,10 @@ struct DisplaySettings {
     // True if this display is a virtual, sampling, or transient output that should skip blur swap
     // chain tracking.
     bool skipBlurTracking = false;
+
+    // True if this is a single picture, like a screenshot, for which it is not worth keeping blurs.
+    // Has no influence on how it is drawn, and is left out of the comparison below.
+    bool isCapture = false;
 };
 
 static inline bool operator==(const DisplaySettings& lhs, const DisplaySettings& rhs) {

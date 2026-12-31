@@ -1,5 +1,6 @@
 /*
  * Copyright 2020 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -45,6 +46,7 @@
 #include "AutoBackendTexture.h"
 #include "BoxShadowUtils.h"
 #include "RenderDocUtils.h"
+#include "UnchangedBlurCache.h"
 #include "android-base/macros.h"
 #include "compat/SkiaGpuContext.h"
 #include "debug/SkiaCapture.h"
@@ -363,6 +365,15 @@ private:
 
     // Persistent blur cache, which can be used to avoid generating blurs on every frame.
     std::unordered_map<BlurCacheKey, CachedBlurData, BlurCacheKey::Hash> mPersistentBlurCache;
+
+    // Blurs of the last frame, reused as long as nothing behind them changes.
+    const bool mReuseUnchangedBlurs;
+    UnchangedBlurCache mUnchangedBlurCache;
+    // For dumpsys and tests.
+    struct {
+        uint64_t reused = 0;
+        uint64_t computed = 0;
+    } mBlurCounts;
 
     std::unordered_map<BlurSwapChainKey, std::shared_ptr<LayerSwapChain>, BlurSwapChainKey::Hash>
             mActiveBlurSwapChains;

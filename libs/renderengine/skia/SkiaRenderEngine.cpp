@@ -1,5 +1,6 @@
 /*
  * Copyright 2020 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -351,7 +352,9 @@ SkiaRenderEngine::SkiaRenderEngine(Threaded threaded, PixelFormat pixelFormat,
       : RenderEngine(threaded),
         mRuntimeEffectManager(RuntimeEffectManager(blurAlgorithm)),
         mBoxShadowUtils(mRuntimeEffectManager),
-        mDefaultPixelFormat(pixelFormat) {
+        mDefaultPixelFormat(pixelFormat),
+        mReuseUnchangedBlurs(
+                base::GetBoolProperty("debug.renderengine.reuse_unchanged_blurs", true)) {
     // Note: do not introduce further switching on flags here, or within individual blur filters.
     // BlurAlgorithm should be the only determining factor.
     switch (blurAlgorithm) {
@@ -398,6 +401,7 @@ void SkiaRenderEngine::finishRenderingAndAbandonContexts() {
     mTextureCache.clear();
     mActiveBlurSwapChains.clear();
     mPersistentBlurCache.clear();
+    mUnchangedBlurCache.clear();
 
     // Leftover textures may hold refs to backend-specific Skia contexts, which must be released
     // before ~SkiaGpuContext is called.
@@ -1254,6 +1258,13 @@ void SkiaRenderEngine::drawLayersInternal(
     }
 
     nsecs_t currentTime = systemTime(CLOCK_MONOTONIC);
+    // Not for screenshots and the like, which would only push out the blurs of the screen, nor for
+    // draws whose GPU work may be dropped, as their images would be empty. A pipelined blur is from
+    // the frame before and lives in shared textures. A capture has to contain the whole blur.
+    const bool reuseUnchangedBlurs = mReuseUnchangedBlurs && mBlurFilter &&
+            !mBlurFilter->supportsPipelining() && !display.skipBlurTracking && !display.isCapture &&
+            !mInProtectedContext && !options.test(DrawingOptions::CanDropGpuWork) &&
+            !mCapture.isCaptureRunning();
     size_t activePipelinedBlurCount = 0;
     std::optional<uint32_t> primaryBlurLayerId = std::nullopt;
     float maxBlurArea = 0.0f;
@@ -1506,7 +1517,28 @@ void SkiaRenderEngine::drawLayersInternal(
                         ? static_cast<nsecs_t>(1e9f / layer.blurThrottlingTargetFps)
                         : 0;
 
+                UnchangedBlurCache::Entry* unchangedBlurs = nullptr;
+                if (reuseUnchangedBlurs) {
+                    const size_t layersBelow = static_cast<size_t>(&layer - layers.data());
+                    unchangedBlurs =
+                            mUnchangedBlurCache.prepare({.display = display,
+                                                         .target = dstSurface->imageInfo(),
+                                                         .maxLayerWhitePoint = maxLayerWhitePoint,
+                                                         .layersBelow = {layers.data(),
+                                                                         layersBelow}},
+                                                        layer.uniqueLayerId, blurRect, currentTime);
+                }
+
                 const auto generateBlurredImage = [&](uint32_t radius) -> sk_sp<SkImage> {
+                    if (unchangedBlurs) {
+                        if (sk_sp<SkImage> image = unchangedBlurs->find(radius)) {
+                            SFTRACE_FORMAT("Unchanged blur, uniqueLayerId: %u, BlurRadius: %u",
+                                           layer.uniqueLayerId, radius);
+                            mBlurCounts.reused++;
+                            return image;
+                        }
+                    }
+
                     // Reuse the cached blur result if the layer has blur throttling enabled and the
                     // cache is still valid.
                     BlurCacheKey key(display.namePlusId, layer.uniqueLayerId, radius);
@@ -1520,6 +1552,7 @@ void SkiaRenderEngine::drawLayersInternal(
 
                     SFTRACE_FORMAT("BlurCache Miss, uniqueLayerId: %u, BlurRadius: %u",
                                    layer.uniqueLayerId, radius);
+                    mBlurCounts.computed++;
                     LayerSwapChain* swapChainPtr = nullptr;
                     std::shared_ptr<LayerSwapChain> swapChainSp;
                     if (mBlurFilter->supportsPipelining()) {
@@ -1596,6 +1629,11 @@ void SkiaRenderEngine::drawLayersInternal(
                             sk_sp<SkImage> cachedImage = cacheSurface->makeImageSnapshot();
                             mPersistentBlurCache[key] = {currentTime, cachedImage, blurRect};
                         }
+                    }
+                    if (unchangedBlurs) {
+                        // Without pipelining every blur gets textures of its own, so nothing draws
+                        // into this one again and it does not have to be copied.
+                        unchangedBlurs->add(radius, blurredImage);
                     }
                     return blurredImage;
                 };
@@ -2109,7 +2147,12 @@ void SkiaRenderEngine::drawLayersInternal(
         }
         drawFenceCopy = drawFence;
         resultPromise->set_value(std::move(drawFence));
+        if (reuseUnchangedBlurs) {
+            mUnchangedBlurCache.endFrame(display.namePlusId, currentTime);
+        }
     } else {
+        // The images of this frame may never have been drawn.
+        mUnchangedBlurCache.clear();
         resultPromise->set_value(base::unexpected(res.error()));
     }
 
@@ -2447,6 +2490,9 @@ void SkiaRenderEngine::dump(std::string& result) {
         if (mProtectedContext) {
             dumpGpuCaches(result, mProtectedContext.get());
         }
+
+        StringAppendF(&result, "\nBlurs computed: %" PRIu64 ", reused: %" PRIu64 "\n",
+                      mBlurCounts.computed, mBlurCounts.reused);
 
         StringAppendF(&result, "\n");
         mRuntimeEffectManager.dump(result);
