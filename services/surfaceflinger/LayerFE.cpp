@@ -1,5 +1,6 @@
 /*
  * Copyright 2022 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -268,6 +269,9 @@ void LayerFE::prepareBufferStateClientComposition(
     layerSettings.source.buffer.buffer = mSnapshot->externalTexture;
     layerSettings.source.buffer.isOpaque = mSnapshot->contentOpaque.get();
     layerSettings.source.buffer.fence = mSnapshot->acquireFence;
+    layerSettings.source.buffer.frameNumber = mSnapshot->frameNumber;
+    layerSettings.source.buffer.mayChangeInPlace =
+            mSnapshot->autoRefresh || mSnapshot->isFrontBuffered();
     layerSettings.source.buffer.usePremultipliedAlpha = mSnapshot->premultipliedAlpha;
     bool hasSmpte2086 = mSnapshot->hdrMetadata.validTypes & HdrMetadata::SMPTE2086;
     bool hasCta861_3 = mSnapshot->hdrMetadata.validTypes & HdrMetadata::CTA861_3;

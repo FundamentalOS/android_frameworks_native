@@ -1,5 +1,6 @@
 /*
  * Copyright 2018 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -82,6 +83,14 @@ struct Buffer {
     bool isOpaque = false;
 
     float maxLuminanceNits = 0.0;
+
+    // Number of the frame that the producer put into the buffer, 0 if unknown. Buffers are reused,
+    // so the buffer alone does not identify its content. Like the next field this has no influence
+    // on how the layer is drawn, and is left out of the comparison below.
+    uint64_t frameNumber = 0;
+
+    // Whether the producer may draw into the buffer while it is on the screen.
+    bool mayChangeInPlace = false;
 };
 
 // Metadata describing the layer geometry.
