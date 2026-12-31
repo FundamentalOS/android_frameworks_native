@@ -1,5 +1,6 @@
 /*
  * Copyright 2021 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -69,6 +70,15 @@ static SkMatrix getShaderTransform(const SkCanvas* canvas, const SkRect& blurRec
     return matrix;
 }
 
+// Whether drawing rect, which is in local coordinates, overwrites every pixel of the canvas.
+static bool coversWholeTarget(const SkCanvas* canvas, const SkRect& rect) {
+    const SkIRect target = SkIRect::MakeSize(canvas->getBaseLayerSize());
+    const SkMatrix matrix = canvas->getTotalMatrix();
+    return matrix.rectStaysRect() && canvas->isClipRect() &&
+            canvas->getDeviceClipBounds() == target &&
+            matrix.mapRect(rect).contains(SkRect::Make(target));
+}
+
 BlurFilter::BlurFilter(RuntimeEffectManager& effectManager, const float maxCrossFadeRadius)
       : mMaxCrossFadeRadius(maxCrossFadeRadius),
         mMixEffect(effectManager.mKnownEffects[kBlurFilter_MixEffect]) {}
@@ -134,6 +144,12 @@ void BlurFilter::drawBlurRegion(SkCanvas* canvas, const SkRRect& effectRegion,
     if (effectRegion.isRect()) {
         if (blurAlpha == 1.0f) {
             paint.setBlendMode(SkBlendMode::kSrc);
+            if (coversWholeTarget(canvas, effectRegion.rect())) {
+                // Nothing of the target stays visible. Skia recognizes that for a paint, but not
+                // for a rectangle, and then does not load the target back into tile memory.
+                canvas->drawPaint(paint);
+                return;
+            }
         }
         canvas->drawRect(effectRegion.rect(), paint);
     } else {
