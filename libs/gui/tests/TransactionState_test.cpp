@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -423,6 +424,51 @@ TEST(TransactionStateTest, SelfMerge) {
 
     std::vector<uint64_t> expected = {10, 20};
     EXPECT_EQ(state.mMergedTransactionIds, expected);
+}
+
+TEST(TransactionStateTest, WindowAnimationCommands) {
+    gui::WindowAnimationCommand start;
+    start.type = gui::WindowAnimationCommand::Type::Start;
+    start.token = sp<BBinder>::make();
+    start.animation.target.right = 154.f;
+    start.animation.springX.stiffness = 450.f;
+    start.animation.startTimeNanos = 123;
+    gui::WindowAnimation::Follower follower;
+    follower.layer = sp<BBinder>::make();
+    follower.fit = gui::WindowAnimation::Fit::FILL;
+    follower.endAlpha = 0.f;
+    start.animation.followers = {follower};
+    gui::WindowAnimationCommand retarget;
+    retarget.type = gui::WindowAnimationCommand::Type::Retarget;
+    retarget.token = start.token;
+    retarget.target.left = 5.f;
+    gui::WindowAnimationCommand cancel;
+    cancel.type = gui::WindowAnimationCommand::Type::Cancel;
+    cancel.token = start.token;
+
+    // The order has to be kept.
+    TransactionState state;
+    state.mWindowAnimationCommands = {start};
+    TransactionState other;
+    other.mWindowAnimationCommands = {retarget, cancel};
+    state.merge(std::move(other), [](const auto&) {});
+    EXPECT_TRUE(other.mWindowAnimationCommands.empty());
+
+    Parcel parcel;
+    ASSERT_EQ(state.writeToParcel(&parcel), NO_ERROR);
+    parcel.setDataPosition(0);
+    TransactionState parcelled;
+    ASSERT_EQ(parcelled.readFromParcel(&parcel), NO_ERROR);
+    EXPECT_EQ(parcelled.mWindowAnimationCommands,
+              (std::vector<gui::WindowAnimationCommand>{start, retarget, cancel}));
+
+    // The launcher has INTERNAL_SYSTEM_WINDOW, but not ACCESS_SURFACE_FLINGER.
+    state.sanitize(layer_state_t::Permission::INTERNAL_SYSTEM_WINDOW);
+    EXPECT_EQ(state.mWindowAnimationCommands.size(), 3u);
+    state.sanitize(layer_state_t::Permission::ACCESS_SURFACE_FLINGER);
+    EXPECT_EQ(state.mWindowAnimationCommands.size(), 3u);
+    state.sanitize(layer_state_t::Permission::ROTATE_SURFACE_FLINGER);
+    EXPECT_TRUE(state.mWindowAnimationCommands.empty());
 }
 
 TEST(TransactionStateTest, SanitizeWithoutPermissions) {

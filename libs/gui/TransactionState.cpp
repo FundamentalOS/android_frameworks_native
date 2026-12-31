@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -124,6 +125,7 @@ status_t TransactionState::writeToParcel(Parcel* parcel) const {
     }
     SAFE_PARCEL(parcel->writeInt32, mOriginPidForFrameTimeline.val());
     SAFE_PARCEL(parcel->writeParcelableVector, mScreenCaptureRequests);
+    SAFE_PARCEL(parcel->writeParcelableVector, mWindowAnimationCommands);
 
     return NO_ERROR;
 }
@@ -192,6 +194,8 @@ status_t TransactionState::readFromParcel(const Parcel* parcel) {
 
     mScreenCaptureRequests.clear();
     SAFE_PARCEL(parcel->readParcelableVector, &mScreenCaptureRequests);
+    mWindowAnimationCommands.clear();
+    SAFE_PARCEL(parcel->readParcelableVector, &mWindowAnimationCommands);
 
     return NO_ERROR;
 }
@@ -291,6 +295,10 @@ void TransactionState::merge(TransactionState&& other,
                                   std::make_move_iterator(other.mScreenCaptureRequests.begin()),
                                   std::make_move_iterator(other.mScreenCaptureRequests.end()));
 
+    mWindowAnimationCommands.insert(mWindowAnimationCommands.end(),
+                                    std::make_move_iterator(other.mWindowAnimationCommands.begin()),
+                                    std::make_move_iterator(other.mWindowAnimationCommands.end()));
+
     other.clear();
 }
 
@@ -327,6 +335,14 @@ void TransactionState::sanitize(uint32_t permissions) {
         ALOGE("Only privileged callers are allowed to send screenshot requests.");
         mScreenCaptureRequests.clear();
     }
+    // The launcher has only the second one.
+    if (!mWindowAnimationCommands.empty() &&
+        (permissions &
+         (layer_state_t::Permission::ACCESS_SURFACE_FLINGER |
+          layer_state_t::Permission::INTERNAL_SYSTEM_WINDOW)) == 0) {
+        ALOGE("Only privileged callers are allowed to animate windows.");
+        mWindowAnimationCommands.clear();
+    }
 }
 
 void TransactionState::clear() {
@@ -345,6 +361,7 @@ void TransactionState::clear() {
     mBarriers.clear();
     mOriginPidForFrameTimeline = gui::Pid::INVALID;
     mScreenCaptureRequests.clear();
+    mWindowAnimationCommands.clear();
     mOoprTransactions.clear();
 }
 

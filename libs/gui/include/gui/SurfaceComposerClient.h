@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2007 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -731,6 +732,20 @@ public:
 
         Transaction& takeScreenshot(const LayerCaptureArgs& captureArgs,
                                     const sp<IScreenCaptureListener>& listener);
+
+        // Lets SurfaceFlinger move layers with springs, starting in the frame that applies this
+        // transaction. The token names the animation for the two functions below. The caller needs
+        // ACCESS_SURFACE_FLINGER or INTERNAL_SYSTEM_WINDOW. See WindowAnimation.aidl.
+        Transaction& startWindowAnimation(const sp<IBinder>& token,
+                                          const gui::WindowAnimation& animation,
+                                          const sp<gui::IWindowAnimationListener>& listener);
+
+        // Lets a running animation continue to another place, without a jump. Nothing happens if it
+        // has ended or the target is not valid.
+        Transaction& retargetWindowAnimation(const sp<IBinder>& token, const FloatRect& target);
+
+        // Stops an animation. The layers stay where they are, unless this transaction moves them.
+        Transaction& cancelWindowAnimation(const sp<IBinder>& token);
 
         /**
          * Set a callback to receive feedback about the presentation of a layer.

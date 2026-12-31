@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,6 +26,7 @@
 #include <gui/LayerState.h>
 #include <gui/OoprTransaction.h>
 #include <gui/PidUid.h>
+#include <gui/WindowAnimationCommand.h>
 #include <unistd.h>
 #include <variant>
 
@@ -136,6 +138,9 @@ public:
     gui::Pid mOriginPidForFrameTimeline = gui::Pid::INVALID;
 
     std::vector<TransactionScreenCaptureRequest> mScreenCaptureRequests;
+
+    // In the order in which they have to be followed.
+    std::vector<gui::WindowAnimationCommand> mWindowAnimationCommands;
 
     // Keep track of the last MAX_BARRIERS_LENGTH transaction barriers.
     // Ordered most recently merged to least recently merged.

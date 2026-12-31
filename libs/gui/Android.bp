@@ -1,4 +1,5 @@
 // Copyright 2010 The Android Open Source Project
+// Copyright (C) 2026 FundamentalOS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -134,11 +135,13 @@ filegroup {
         "android/gui/CornerRadiiData.aidl",
         "android/gui/DropInputMode.aidl",
         "android/gui/EarlyWakeupInfo.aidl",
+        "android/gui/IWindowAnimationListener.aidl",
         "android/gui/StalledTransactionInfo.aidl",
         "android/**/TouchOcclusionMode.aidl",
         "android/gui/TransactionBarrier.aidl",
         "android/gui/TrustedOverlay.aidl",
         "android/gui/Vec2.aidl",
+        "android/gui/WindowAnimation.aidl",
     ],
 }
 
@@ -363,6 +366,7 @@ filegroup {
         "VsyncEventData.cpp",
         "view/Surface.cpp",
         "view/SurfaceControl.cpp",
+        "WindowAnimationCommand.cpp",
         "WindowInfosListenerReporter.cpp",
         "OoprQueue.cpp",
         "bufferqueue/1.0/B2HProducerListener.cpp",

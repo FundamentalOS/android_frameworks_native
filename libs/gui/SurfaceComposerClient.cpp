@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2007 The Android Open Source Project
+ * Copyright (C) 2026 FundamentalOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -2145,6 +2146,52 @@ SurfaceComposerClient::Transaction& SurfaceComposerClient::Transaction::takeScre
 SurfaceComposerClient::Transaction& SurfaceComposerClient::Transaction::takeScreenshot(
         const LayerCaptureArgs& captureArgs, const sp<IScreenCaptureListener>& listener) {
     mState.mScreenCaptureRequests.emplace_back(captureArgs, listener);
+    return *this;
+}
+
+SurfaceComposerClient::Transaction& SurfaceComposerClient::Transaction::startWindowAnimation(
+        const sp<IBinder>& token, const gui::WindowAnimation& animation,
+        const sp<gui::IWindowAnimationListener>& listener) {
+    if (!token) {
+        mStatus = BAD_VALUE;
+        return *this;
+    }
+    gui::WindowAnimationCommand command;
+    command.type = gui::WindowAnimationCommand::Type::Start;
+    command.token = token;
+    command.animation = animation;
+    command.listener = listener;
+    mState.mWindowAnimationCommands.push_back(std::move(command));
+    return *this;
+}
+
+SurfaceComposerClient::Transaction& SurfaceComposerClient::Transaction::retargetWindowAnimation(
+        const sp<IBinder>& token, const FloatRect& target) {
+    if (!token) {
+        mStatus = BAD_VALUE;
+        return *this;
+    }
+    gui::WindowAnimationCommand command;
+    command.type = gui::WindowAnimationCommand::Type::Retarget;
+    command.token = token;
+    command.target.left = target.left;
+    command.target.top = target.top;
+    command.target.right = target.right;
+    command.target.bottom = target.bottom;
+    mState.mWindowAnimationCommands.push_back(std::move(command));
+    return *this;
+}
+
+SurfaceComposerClient::Transaction& SurfaceComposerClient::Transaction::cancelWindowAnimation(
+        const sp<IBinder>& token) {
+    if (!token) {
+        mStatus = BAD_VALUE;
+        return *this;
+    }
+    gui::WindowAnimationCommand command;
+    command.type = gui::WindowAnimationCommand::Type::Cancel;
+    command.token = token;
+    mState.mWindowAnimationCommands.push_back(std::move(command));
     return *this;
 }
 
